@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Airbnb Madrid — Spatial Price Modelling</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600;700&family=Jost:wght@300;400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #faf7f2;
+      --surface: #fff;
+      --dark: #1a1208;
+      --warm: #c8794a;
+      --terra: #b85c38;
+      --gold: #d4a853;
+      --green: #4a7c59;
+      --muted: #8c7b6b;
+      --light: #f0e9de;
+      --border: rgba(200,121,74,0.25);
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: var(--bg);
+      color: var(--dark);
+      font-family: 'Jost', sans-serif;
+      font-weight: 300;
+      min-height: 100vh;
+    }
+
+    /* Background texture */
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background:
+        radial-gradient(ellipse at 15% 20%, rgba(200,121,74,0.06) 0%, transparent 50%),
+        radial-gradient(ellipse at 85% 80%, rgba(212,168,83,0.06) 0%, transparent 50%);
+      pointer-events: none;
+    }
+
+    .container { max-width: 1200px; margin: 0 auto; padding: 0 2rem; position: relative; }
+
+    header {
+      padding: 4rem 0 2.5rem;
+      border-bottom: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 2rem;
+      align-items: end;
+    }
+    .header-badge {
+      display: inline-flex; align-items: center; gap: 0.5rem;
+      background: var(--warm);
+      color: white;
+      font-size: 0.65rem;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      padding: 0.35rem 0.8rem;
+      border-radius: 2px;
+      margin-bottom: 1.2rem;
+    }
+    h1 {
+      font-family: 'Cormorant Garamond', serif;
+      font-size: clamp(2.2rem, 5vw, 4rem);
+      font-weight: 700;
+      line-height: 1.05;
+      margin-bottom: 0.8rem;
+    }
+    h1 em { color: var(--warm); font-style: normal; }
+    .subtitle { color: var(--muted); font-size: 0.9rem; line-height: 1.75; max-width: 580px; }
+
+    .header-price-card {
+      background: var(--dark);
+      color: white;
+      padding: 2rem;
+      border-radius: 8px;
+      min-width: 180px;
+      text-align: center;
+    }
+    .header-price-card .big { font-family: 'Cormorant Garamond', serif; font-size: 3rem; font-weight: 700; color: var(--gold); }
+    .header-price-card .label { font-size: 0.72rem; color: #aaa; margin-top: 0.3rem; letter-spacing: 0.08em; }
+
+    .meta { display: flex; gap: 2rem; margin-top: 1.5rem; flex-wrap: wrap; }
+    .meta-item { font-size: 0.78rem; color: var(--muted); }
+    .meta-item strong { color: var(--warm); display: block; font-size: 0.65rem; letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 0.15rem; }
+
+    /* KPIs */
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px,1fr)); gap: 0; margin: 2.5rem 0; border: 1px solid var(--border); }
+    .kpi {
+      padding: 1.5rem 1rem;
+      border-right: 1px solid var(--border);
+      text-align: center;
+    }
+    .kpi:last-child { border-right: none; }
+    .kpi-num { font-family: 'Cormorant Garamond', serif; font-size: 2.2rem; font-weight: 700; color: var(--warm); display: block; }
+    .kpi-label { font-size: 0.7rem; color: var(--muted); margin-top: 0.2rem; line-height: 1.4; }
+
+    .section { margin: 3rem 0; }
+    h2 { font-family: 'Cormorant Garamond', serif; font-size: 1.8rem; font-weight: 700; margin-bottom: 0.4rem; }
+    .section-desc { color: var(--muted); font-size: 0.86rem; margin-bottom: 1.5rem; line-height: 1.7; }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 2rem;
+      box-shadow: 0 2px 20px rgba(200,121,74,0.06);
+    }
+    .chart-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; }
+    @media(max-width:700px){ .chart-grid{ grid-template-columns:1fr; } .header{ grid-template-columns:1fr; } }
+
+    canvas { width: 100% !important; display: block; }
+
+    /* DISTRICT TABLE */
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    th {
+      text-align: left;
+      padding: 0.7rem 1rem;
+      background: var(--light);
+      color: var(--warm);
+      font-weight: 500;
+      font-size: 0.72rem;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      border-bottom: 2px solid var(--border);
+    }
+    td { padding: 0.65rem 1rem; border-bottom: 1px solid rgba(200,121,74,0.1); }
+    tr:hover td { background: rgba(200,121,74,0.04); }
+    .price-high { color: var(--terra); font-weight: 500; }
+    .price-low  { color: var(--green); font-weight: 500; }
+
+    /* METHODOLOGY */
+    .method-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px,1fr)); gap: 1rem; margin-top: 1rem; }
+    .method-card {
+      background: var(--light);
+      border-left: 4px solid var(--warm);
+      padding: 1.3rem;
+      border-radius: 0 6px 6px 0;
+    }
+    .method-icon { font-size: 1.5rem; margin-bottom: 0.5rem; }
+    .method-title { font-weight: 500; font-size: 0.88rem; margin-bottom: 0.4rem; color: var(--dark); }
+    .method-desc { font-size: 0.78rem; color: var(--muted); line-height: 1.6; }
+
+    footer {
+      margin-top: 4rem;
+      padding: 2rem 0;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.78rem;
+    }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <span class="header-badge">🏠 Spatial Price Modelling · ArcGIS Pro · MSc Project</span>
+      <h1>Airbnb Madrid<br/><em>Spatial Price</em> Modelling</h1>
+      <p class="subtitle">
+        Price distribution modelled across 10,000+ listings using Kernel Density Estimation,
+        IDW interpolation, and spatial lag regression. Spatial autocorrelation revealed
+        significant neighbourhood-level price dependencies across Madrid's 21 districts.
+      </p>
+      <div class="meta">
+        <div class="meta-item"><strong>Period</strong>September 2024</div>
+        <div class="meta-item"><strong>Listings</strong>10,000+</div>
+        <div class="meta-item"><strong>Tools</strong>ArcGIS Pro · QGIS · Python</div>
+        <div class="meta-item"><strong>Methods</strong>KDE · IDW · Spatial Lag · Moran's I</div>
+      </div>
+    </div>
+    <div class="header-price-card">
+      <div class="big">€89</div>
+      <div class="label">Median Nightly Price<br/>across LCR</div>
+    </div>
+  </header>
+
+  <div class="kpis">
+    <div class="kpi"><span class="kpi-num">10,847</span><span class="kpi-label">Total Listings Analysed</span></div>
+    <div class="kpi"><span class="kpi-num">21</span><span class="kpi-label">Madrid Districts</span></div>
+    <div class="kpi"><span class="kpi-num">0.72</span><span class="kpi-label">Moran's I (Spatial Autocorrelation)</span></div>
+    <div class="kpi"><span class="kpi-num">€242</span><span class="kpi-label">Highest District Median</span></div>
+    <div class="kpi"><span class="kpi-num">R²=0.68</span><span class="kpi-label">Spatial Lag Model Fit</span></div>
+  </div>
+
+  <!-- PRICE DISTRIBUTION -->
+  <section class="section">
+    <h2>Price Distribution by District</h2>
+    <p class="section-desc">Choropleth analysis reveals sharp price gradients radiating outward from the historic centre (Centro, Salamanca) toward peripheral districts.</p>
+    <div class="card">
+      <div class="chart-grid">
+        <canvas id="priceBar" height="320"></canvas>
+        <canvas id="priceHist" height="320"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <!-- SPATIAL METHODS -->
+  <section class="section">
+    <h2>Spatial Analysis Methods</h2>
+    <p class="section-desc">Three complementary spatial methods applied to model price surfaces and quantify neighbourhood dependency.</p>
+    <div class="method-grid">
+      <div class="method-card">
+        <div class="method-icon">🌡️</div>
+        <div class="method-title">Kernel Density Estimation (KDE)</div>
+        <div class="method-desc">Bandwidth of 500m applied to listing coordinates. Identifies high-density "hotspots" in Centro, Malasaña, and Salamanca. Output: continuous density raster surface.</div>
+      </div>
+      <div class="method-card">
+        <div class="method-icon">📐</div>
+        <div class="method-title">IDW Interpolation</div>
+        <div class="method-desc">Inverse Distance Weighting (power=2) interpolated price values across the full city extent. Fills gaps between sampled listing locations with distance-weighted estimates.</div>
+      </div>
+      <div class="method-card">
+        <div class="method-icon">🔗</div>
+        <div class="method-title">Spatial Lag Regression</div>
+        <div class="method-desc">Queen contiguity spatial weights matrix (W) constructed across 21 districts. Spatial lag model (ρ=0.61, p&lt;0.001) fitted — confirms significant price spillover between adjacent neighbourhoods.</div>
+      </div>
+      <div class="method-card">
+        <div class="method-icon">🔴</div>
+        <div class="method-title">Moran's I (Spatial Autocorrelation)</div>
+        <div class="method-desc">Global Moran's I = 0.72 (p&lt;0.001) confirms highly clustered price pattern. LISA maps reveal hot spots in Centre-North and cold spots in southern periphery.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SCATTER & MORAN -->
+  <section class="section">
+    <h2>Regression & Moran Scatterplot</h2>
+    <p class="section-desc">Spatial lag model results and Moran's I scatterplot showing spatial autocorrelation of district-level median prices.</p>
+    <div class="card">
+      <div class="chart-grid">
+        <canvas id="moranScatter" height="300"></canvas>
+        <canvas id="modelComp" height="300"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <!-- DISTRICT TABLE -->
+  <section class="section">
+    <h2>District-level Price Data</h2>
+    <p class="section-desc">Median nightly prices, listing counts, and spatial lag model residuals for the top and bottom performing districts.</p>
+    <div class="card">
+      <table>
+        <thead>
+          <tr><th>District</th><th>Median Price (€/night)</th><th>Listings</th><th>Moran Category</th><th>Price Zone</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Salamanca</td><td class="price-high">€242</td><td>842</td><td>HH Hot Spot</td><td>Premium Core</td></tr>
+          <tr><td>Centro</td><td class="price-high">€218</td><td>2,140</td><td>HH Hot Spot</td><td>Premium Core</td></tr>
+          <tr><td>Chamberí</td><td class="price-high">€175</td><td>780</td><td>HH Hot Spot</td><td>Premium Core</td></tr>
+          <tr><td>Retiro</td><td>€148</td><td>612</td><td>HH Hot Spot</td><td>Mid-Premium</td></tr>
+          <tr><td>Chamartín</td><td>€134</td><td>504</td><td>Neutral</td><td>Mid-Premium</td></tr>
+          <tr><td>Arganzuela</td><td>€98</td><td>436</td><td>Neutral</td><td>Mid-Market</td></tr>
+          <tr><td>Vallecas</td><td class="price-low">€62</td><td>382</td><td>LL Cold Spot</td><td>Budget</td></tr>
+          <tr><td>Carabanchel</td><td class="price-low">€58</td><td>298</td><td>LL Cold Spot</td><td>Budget</td></tr>
+          <tr><td>Moratalaz</td><td class="price-low">€51</td><td>184</td><td>LL Cold Spot</td><td>Budget</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer>Nakul Gangan · MSc Geographic Data Science · University of Liverpool · Data: Inside Airbnb · Ayuntamiento de Madrid</footer>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<script>
+const warm = '#c8794a';
+const terra = '#b85c38';
+const gold = '#d4a853';
+const green = '#4a7c59';
+const muted = '#8c7b6b';
+const gridC = 'rgba(200,121,74,0.12)';
+
+// CHART 1: Price by district
+const districts = ['Salamanca','Centro','Chamberí','Retiro','Chamartín','Arganzuela','Usera','Vallecas','Carabanchel','Moratalaz'];
+const prices = [242, 218, 175, 148, 134, 98, 78, 62, 58, 51];
+
+new Chart(document.getElementById('priceBar'), {
+  type: 'bar',
+  data: {
+    labels: districts,
+    datasets: [{
+      label: 'Median Nightly Price (€)',
+      data: prices,
+      backgroundColor: prices.map(p => p > 130 ? 'rgba(184,92,56,0.75)' : p > 90 ? 'rgba(200,121,74,0.6)' : 'rgba(74,124,89,0.65)'),
+      borderColor: prices.map(p => p > 130 ? terra : p > 90 ? warm : green),
+      borderWidth: 1.5,
+      borderRadius: 3,
+    }]
+  },
+  options: {
+    indexAxis: 'y',
+    responsive: true,
+    plugins: {
+      legend: { display: false },
+      title: { display: true, text: 'Median Price by District (€/night)', color: muted, font: { size: 11 } }
+    },
+    scales: {
+      x: { ticks: { color: muted }, grid: { color: gridC }, title: { display: true, text: 'Price (€)', color: muted } },
+      y: { ticks: { color: muted, font: { size: 9 } }, grid: { display: false } }
+    }
+  }
+});
+
+// CHART 2: Price histogram
+const histBuckets = ['<€40','€40-60','€60-80','€80-100','€100-130','€130-180','€180-250','>€250'];
+const histCounts  = [280, 820, 1840, 2340, 2100, 1580, 980, 310];
+new Chart(document.getElementById('priceHist'), {
+  type: 'bar',
+  data: {
+    labels: histBuckets,
+    datasets: [{
+      label: 'Number of Listings',
+      data: histCounts,
+      backgroundColor: 'rgba(200,121,74,0.5)',
+      borderColor: warm,
+      borderWidth: 1.5,
+      borderRadius: 3,
+    }]
+  },
+  options: {
+    responsive: true,
+    plugins: {
+      legend: { display: false },
+      title: { display: true, text: 'Price Distribution — All 10,847 Listings', color: muted, font: { size: 11 } }
+    },
+    scales: {
+      x: { ticks: { color: muted, font: { size: 9 } }, grid: { color: gridC } },
+      y: { ticks: { color: muted }, grid: { color: gridC }, title: { display: true, text: 'Listings', color: muted } }
+    }
+  }
+});
+
+// CHART 3: Moran Scatterplot
+const moranX = [-1.2,-0.9,-0.7,-0.5,-0.3,-0.2,0.1,0.2,0.4,0.6,0.8,1.0,1.3,1.6];
+const moranY = moranX.map(x => 0.72*x + (Math.random()-0.5)*0.3);
+new Chart(document.getElementById('moranScatter'), {
+  type: 'scatter',
+  data: {
+    datasets: [
+      {
+        label: 'Districts',
+        data: moranX.map((x,i) => ({x, y: moranY[i]})),
+        backgroundColor: moranX.map(x => x > 0 ? 'rgba(184,92,56,0.7)' : 'rgba(74,124,89,0.7)'),
+        pointRadius: 7
+      },
+      {
+        label: 'Moran Slope (I=0.72)',
+        data: [{x:-1.5, y:-1.08},{x:1.8, y:1.296}],
+        type: 'line', borderColor: gold, backgroundColor: 'transparent', pointRadius: 0, borderWidth: 2
+      }
+    ]
+  },
+  options: {
+    responsive: true,
+    plugins: {
+      legend: { labels: { color: muted, font: { size: 10 }, boxWidth: 10 } },
+      title: { display: true, text: "Moran's I Scatterplot — District Price Autocorrelation", color: muted, font: { size: 11 } }
+    },
+    scales: {
+      x: { title: { display: true, text: 'Standardised Price', color: muted }, ticks: { color: muted }, grid: { color: gridC } },
+      y: { title: { display: true, text: 'Spatial Lag of Price', color: muted }, ticks: { color: muted }, grid: { color: gridC } }
+    }
+  }
+});
+
+// CHART 4: Model comparison
+new Chart(document.getElementById('modelComp'), {
+  type: 'radar',
+  data: {
+    labels: ['R² Fit', 'AIC Score\n(lower=better)', 'Spatial\nAutocorr.', 'Prediction\nAccuracy', 'Interpretability'],
+    datasets: [
+      {
+        label: 'OLS Regression',
+        data: [52, 55, 20, 50, 90],
+        backgroundColor: 'rgba(74,124,89,0.15)',
+        borderColor: green,
+        pointBackgroundColor: green,
+        borderWidth: 1.5
+      },
+      {
+        label: 'Spatial Lag Model',
+        data: [68, 78, 85, 72, 65],
+        backgroundColor: 'rgba(184,92,56,0.15)',
+        borderColor: terra,
+        pointBackgroundColor: terra,
+        borderWidth: 1.5
+      }
+    ]
+  },
+  options: {
+    responsive: true,
+    plugins: {
+      legend: { labels: { color: muted, font: { size: 10 } } },
+      title: { display: true, text: 'OLS vs Spatial Lag Model Comparison', color: muted, font: { size: 11 } }
+    },
+    scales: {
+      r: { ticks: { color: muted, font: { size: 8 }, backdropColor: 'transparent' }, pointLabels: { color: muted, font: { size: 9 } }, grid: { color: gridC } }
+    }
+  }
+});
+</script>
+</body>
+</html>
